@@ -1,0 +1,76 @@
+import Link from "next/link";
+import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { requireInternal } from "@/lib/auth";
+import { can } from "@/lib/permissions";
+import { calendarItems } from "@/lib/calendar";
+import { addDays } from "@/lib/scheduling";
+import { setTaskStatus } from "@/app/actions/projects";
+import { Badge, fmtDate, fmtDateTime } from "@/components/ui";
+import { NamedButton } from "@/components/NamedButton";
+
+export const metadata = { title: "My Work" };
+
+export default async function MyWork() {
+  const u = await requireInternal();
+  const t0 = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+  const tasks = await db.select({ t: schema.tasks, p: schema.projects }).from(schema.tasks).innerJoin(schema.projects, eq(schema.projects.id, schema.tasks.projectId))
+    .where(and(eq(schema.tasks.assigneeId, u.id), ne(schema.tasks.status, "done"))).orderBy(asc(schema.tasks.dueDate));
+  const overdue = tasks.filter((x) => x.t.dueDate && x.t.dueDate < t0);
+  const week = tasks.filter((x) => x.t.dueDate && x.t.dueDate >= t0 && x.t.dueDate <= addDays(t0, 7));
+  const later = tasks.filter((x) => !x.t.dueDate || x.t.dueDate > addDays(t0, 7));
+  const approvals = can(u, "costing:approve") ? await db.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.status, "pending")).orderBy(asc(schema.approvalRequests.createdAt)) : [];
+  const opps = await db.select().from(schema.opportunities).where(and(eq(schema.opportunities.ownerId, u.id), ne(schema.opportunities.stageKey, "won"), ne(schema.opportunities.stageKey, "lost"))).orderBy(asc(schema.opportunities.nextActionDue));
+  const notes = await db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, u.id), isNull(schema.notifications.readAt))).orderBy(desc(schema.notifications.createdAt)).limit(8);
+  const agenda = await calendarItems({ from: t0, to: addDays(t0, 14), userId: u.id, includePipeline: true });
+  const Row = ({ x }: { x: (typeof tasks)[number] }) => (
+    <tr>
+      <td><Link className="link" href={`/app/projects/${x.p.id}/tasks/${x.t.id}`}>{x.t.title}</Link><div className="faint" style={{ fontSize: 11 }}>{x.p.ref} · {x.p.name}</div></td>
+      <td style={{ width: 100 }}><Badge s={x.t.status} /></td>
+      <td style={{ width: 110 }} className="nowrap"><span style={{ color: x.t.dueDate && x.t.dueDate < t0 ? "var(--bad)" : undefined }}>{fmtDate(x.t.dueDate, false)}</span></td>
+      <td style={{ width: 90 }}><form action={setTaskStatus}><input type="hidden" name="taskId" value={x.t.id} /><NamedButton name="status" value="done" className="btn ghost sm">Done ✓</NamedButton></form></td>
+    </tr>
+  );
+  return (
+    <>
+      <div className="page-head"><div><div className="readout"><span className="dot" />{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Dubai" })}</div><h1>Good to see you, {u.name.split(" ")[0]}.</h1></div></div>
+      <div className="split">
+        <div>
+          <div className="card">
+            <div className="card-head"><h2>My tasks</h2><span className="faint">{tasks.length} open</span></div>
+            {!tasks.length && <p className="faint">No open tasks assigned to you.</p>}
+            {overdue.length > 0 && <><div className="readout" style={{ color: "var(--bad)", margin: "6px 0" }}>Overdue</div><table className="t"><tbody>{overdue.map((x) => <Row key={x.t.id} x={x} />)}</tbody></table></>}
+            {week.length > 0 && <><div className="readout" style={{ margin: "14px 0 6px" }}>Next 7 days</div><table className="t"><tbody>{week.map((x) => <Row key={x.t.id} x={x} />)}</tbody></table></>}
+            {later.length > 0 && <details style={{ marginTop: 14 }}><summary className="readout" style={{ cursor: "pointer" }}>Later ({later.length})</summary><table className="t"><tbody>{later.map((x) => <Row key={x.t.id} x={x} />)}</tbody></table></details>}
+          </div>
+          <div className="card">
+            <div className="card-head"><h2>Next two weeks</h2><Link className="btn sm" href="/app/calendar?scope=me">My calendar</Link></div>
+            {!agenda.length && <p className="faint">Nothing scheduled.</p>}
+            <table className="t"><tbody>{agenda.slice(0, 14).map((i) => <tr key={i.id}><td className="nowrap" style={{ width: 110 }}>{fmtDate(i.start, false)}</td><td><span className={`ev ${i.kind === "booking" ? "hold" : i.kind}`} style={{ display: "inline-block", margin: 0 }}>{i.kind}</span></td><td><Link className="link" href={i.href}>{i.title}</Link> <span className="faint">{i.projectRef}</span></td></tr>)}</tbody></table>
+          </div>
+        </div>
+        <div>
+          {approvals.length > 0 && (
+            <div className="card">
+              <h3 style={{ marginBottom: 10 }}>Approvals waiting on you</h3>
+              <ul className="list-plain">{approvals.map((a) => <li key={a.id} style={{ fontSize: 13 }}>{a.reason}<div><Link className="link" href="/app/finance">Review</Link></div></li>)}</ul>
+            </div>
+          )}
+          <div className="card">
+            <h3 style={{ marginBottom: 10 }}>My deals: next actions</h3>
+            {!opps.length && <p className="faint">No open opportunities.</p>}
+            <ul className="list-plain">{opps.map((o) => {
+              const late = o.nextActionDue && o.nextActionDue < t0;
+              return <li key={o.id}><Link className="link" href={`/app/opportunities/${o.id}`}>{o.title}</Link><div style={{ fontSize: 12, color: late ? "var(--bad)" : !o.nextAction ? "var(--warn)" : "var(--text-2)" }}>{o.nextAction ?? "No next action set"}{o.nextActionDue && ` · ${fmtDate(o.nextActionDue, false)}`}</div></li>;
+            })}</ul>
+          </div>
+          <div className="card">
+            <h3 style={{ marginBottom: 10 }}>Notifications</h3>
+            {!notes.length && <p className="faint">You're all caught up.</p>}
+            <ul className="list-plain">{notes.map((n) => <li key={n.id} style={{ fontSize: 13 }}>{n.href ? <Link className="link" href={n.href}>{n.title}</Link> : n.title}{n.body && <div className="muted" style={{ fontSize: 12 }}>{n.body}</div>}<div className="faint" style={{ fontSize: 11 }}>{fmtDateTime(n.createdAt)}</div></li>)}</ul>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
