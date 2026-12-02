@@ -17,6 +17,7 @@ import { projectTemplates, proposalTemplates, budgetTemplates, rateCard } from "
 export const DEMO_PASSWORD = "Aristotle2027!";
 
 async function main() {
+  if (process.env.VERCEL && process.env.SEED_DEMO !== "1") { console.log("Skipping demo seed (set SEED_DEMO=1 to load demo data)."); return; }
   const [existing] = await db.select().from(schema.organisations).limit(1);
   if (existing) { console.log("Already seeded. Run npm run db:reset to start again."); return; }
 
