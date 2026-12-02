@@ -4,8 +4,8 @@ import { assertCan, can } from "@/lib/permissions";
 import { getStages } from "@/lib/org";
 import { pipelineRows } from "@/lib/queries";
 import { D, formatMoney } from "@/lib/money";
-import { PageHead, Money, Badge, Kpi, fmtDate, Initials, OkNote } from "@/components/ui";
-import { moveStage } from "@/app/actions/crm";
+import { PageHead, Money, Badge, Kpi, fmtDate, OkNote } from "@/components/ui";
+import { PipelineBoard } from "@/components/PipelineBoard";
 
 export const metadata = { title: "Pipeline" };
 
@@ -29,9 +29,14 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
   return (
     <>
       <PageHead kicker="Sales" title="Pipeline">
-        <Link className={`btn ${view === "board" ? "bone" : ""}`} href={`/app/pipeline?view=board${sp.owner ? "&owner=" + sp.owner : ""}`}>Board</Link>
-        <Link className={`btn ${view === "list" ? "bone" : ""}`} href={`/app/pipeline?view=list${sp.owner ? "&owner=" + sp.owner : ""}`}>List</Link>
-        <Link className="btn" href={sp.owner === "me" ? `/app/pipeline?view=${view}` : `/app/pipeline?view=${view}&owner=me`}>{sp.owner === "me" ? "Everyone" : "Mine"}</Link>
+        <div className="seg">
+          <Link className={`btn ${view === "board" ? "on" : ""}`} href={`/app/pipeline?view=board${sp.owner ? "&owner=" + sp.owner : ""}`}>Board</Link>
+          <Link className={`btn ${view === "list" ? "on" : ""}`} href={`/app/pipeline?view=list${sp.owner ? "&owner=" + sp.owner : ""}`}>List</Link>
+        </div>
+        <div className="seg">
+          <Link className={`btn ${sp.owner !== "me" ? "on" : ""}`} href={`/app/pipeline?view=${view}`}>Everyone</Link>
+          <Link className={`btn ${sp.owner === "me" ? "on" : ""}`} href={`/app/pipeline?view=${view}&owner=me`}>Mine</Link>
+        </div>
         {can(u, "pipeline:export") && <a className="btn" href="/api/export/opportunities">Export CSV</a>}
         {editable && <Link className="btn primary" href="/app/pipeline/new">Log enquiry</Link>}
       </PageHead>
@@ -43,39 +48,9 @@ export default async function Pipeline({ searchParams }: { searchParams: Promise
         <Kpi label="Pitch conversion" value={decided ? `${Math.round((won.length / decided) * 100)}%` : "-"} sub={`${won.length} won · ${lost.length} lost`} />
       </div>
       {view === "board" ? (
-        <div className="kanban">
-          {stages.map((s) => {
-            const col = rows.filter((r) => r.o.stageKey === s.key);
-            return (
-              <div className="kcol" key={s.key}>
-                <h4><span>{s.name}</span><span className="faint num">{col.length} · {formatMoney(sum(col, (r) => r.o.value))}</span></h4>
-                {col.map((r) => (
-                  <div key={r.o.id} className={`kcard ${r.stalled ? "stalled" : ""}`}>
-                    <Link href={`/app/opportunities/${r.o.id}`}>
-                      <div className="t1">{r.o.title}</div>
-                      <div className="faint" style={{ fontSize: 12 }}>{r.a.name}</div>
-                      <div className="row between" style={{ marginTop: 8 }}>
-                        <Money v={r.o.value} />
-                        <span className="row" style={{ gap: 6 }}>{r.o.eventDate && <span className="faint" style={{ fontSize: 11 }}>{fmtDate(r.o.eventDate, false)}</span>}<Initials name={r.owner?.name} /></span>
-                      </div>
-                      {r.o.nextAction && <div style={{ fontSize: 12, marginTop: 6 }} className={r.overdue ? "" : "muted"}>{r.overdue ? "⚑ Overdue: " : "Next: "}{r.o.nextAction}</div>}
-                      {r.noNextAction && <div style={{ fontSize: 12, marginTop: 6, color: "var(--warn)" }}>No next action set</div>}
-                    </Link>
-                    {editable && !s.isWon && !s.isLost && (
-                      <form action={moveStage} className="row" style={{ marginTop: 8, gap: 6 }}>
-                        <input type="hidden" name="id" value={r.o.id} />
-                        <select name="stageKey" defaultValue={s.key} style={{ height: 26, padding: "0 6px", fontSize: 12 }}>
-                          {stages.filter((x) => !x.isLost).map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}
-                        </select>
-                        <button className="btn sm">Move</button>
-                      </form>
-                    )}
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-        </div>
+        <PipelineBoard editable={editable} max={Math.max(1, ...stages.map((s) => rows.filter((r) => r.o.stageKey === s.key).reduce((a, r) => a + Number(r.o.value), 0)))}
+          stages={stages.map((s) => ({ key: s.key, name: s.name, isWon: s.isWon, isLost: s.isLost }))}
+          cards={rows.map((r) => ({ id: r.o.id, title: r.o.title, account: r.a.name, value: String(r.o.value), valueLabel: formatMoney(r.o.value), eventLabel: r.o.eventDate ? fmtDate(r.o.eventDate, false) : undefined, owner: r.owner?.name, stageKey: r.o.stageKey, nextAction: r.o.nextAction, overdue: !!r.overdue, noNextAction: !!r.noNextAction, stalled: !!r.stalled }))} />
       ) : (
         <div className="card" style={{ padding: 0 }}>
           <table className="t">

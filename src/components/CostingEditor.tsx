@@ -3,6 +3,9 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { lineTotals, optionTotals, formatMoney } from "@/lib/money";
 import { saveOption } from "@/app/actions/costing";
+import { QuoteBuilder, type Pick } from "./QuoteBuilder";
+
+const CAT_MAP: Record<string, string> = { Screens: "AV", Printing: "Fabrication", "Furniture rental": "Fabrication", Catering: "Hospitality", Photography: "Creative", Video: "Creative", Digital: "Creative", "Production management": "Staffing" };
 
 type Line = {
   id?: string | null; category: string; description: string; supplierId?: string | null; supplierRateId?: string | null;
@@ -28,6 +31,7 @@ export function CostingEditor(props: {
   const [err, setErr] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [picker, setPicker] = useState("");
+  const [builder, setBuilder] = useState(props.option.lines.length === 0 && props.editable);
   const dirty = useMemo(() => JSON.stringify({ lines, name, summary, discount, rec }) !== JSON.stringify({ lines: props.option.lines, name: props.option.name, summary: props.option.summary ?? "", discount: props.option.discountPct, rec: props.option.isRecommended }), [lines, name, summary, discount, rec, props.option]);
 
   const safe = (v: string) => (/^-?\d+(\.\d+)?$/.test(v) ? v : "0");
@@ -46,8 +50,19 @@ export function CostingEditor(props: {
     }
     for (const s of props.suppliers) {
       const r = s.rates.find((x) => x.id === id);
-      if (r) return setLines((ls) => [...ls, { ...blank(), category: props.categories.includes(r.category) ? r.category : ls[0]?.category ?? props.categories[0], description: `${r.description} (${s.name})`, unit: r.unit, unitCost: r.rate, supplierId: s.id, supplierRateId: r.id }]);
+      if (r) return setLines((ls) => [...ls, { ...blank(), category: props.categories.includes(r.category) ? r.category : CAT_MAP[r.category] ?? ls[0]?.category ?? props.categories[0], description: `${r.description} (${s.name})`, unit: r.unit, unitCost: r.rate, supplierId: s.id, supplierRateId: r.id }]);
     }
+  }
+
+  function addPicks(ps: Pick[]) {
+    setSaved(false);
+    setLines((ls) => [...ls, ...ps.map((p): Line => {
+      const category = props.categories.includes(p.category) ? p.category : CAT_MAP[p.category] && props.categories.includes(CAT_MAP[p.category]) ? CAT_MAP[p.category] : props.categories[0];
+      return p.source === "ratecard"
+        ? { ...blank(), category, description: p.description, unit: p.unit, unitCost: p.unitCost, markupPct: p.markupPct ?? props.defaultMarkup, isFee: !!p.isFee, rateCardItemId: p.rateId, quantity: p.quantity, days: p.days }
+        : { ...blank(), category, description: `${p.description} (${p.supplierName})`, unit: p.unit, unitCost: Number(p.unitCost).toFixed(2), supplierId: p.supplierId, supplierRateId: p.rateId, quantity: p.quantity, days: p.days };
+    })]);
+    setBuilder(false);
   }
 
   function save() {
@@ -71,9 +86,17 @@ export function CostingEditor(props: {
           <label className="row" style={{ gap: 6, fontSize: 13 }}><input type="checkbox" checked={rec} onChange={(e) => setRec(e.target.checked)} disabled={ro} /> Recommended</label>
         </div>
       </div>
-      <div style={{ overflowX: "auto" }}>
+      {builder && !ro && <div style={{ padding: 16, borderBottom: "1px solid var(--line)" }}><QuoteBuilder suppliers={props.suppliers} rateCard={props.rateCard} optionKey={props.option.key} onAdd={addPicks} onClose={() => setBuilder(false)} /></div>}
+      {lines.length === 0 && !builder && (
+        <div className="empty" style={{ margin: 20 }}>
+          <h3 style={{ color: "var(--text)", marginBottom: 6 }}>Option {props.option.key} is empty</h3>
+          <p>Start from your suppliers' price lists, our rate card, or a budget template.</p>
+          {!ro && <div className="row" style={{ justifyContent: "center", marginTop: 12 }}><button type="button" className="btn primary" onClick={() => setBuilder(true)}>Pick from suppliers</button><button type="button" className="btn" onClick={() => setLines((ls) => [...ls, blank()])}>Blank line</button></div>}
+        </div>
+      )}
+      <div style={{ overflowX: "auto", display: lines.length ? undefined : "none" }}>
         <table className="t" style={{ minWidth: 1320 }}>
-          <thead><tr><th style={{ width: 130 }}>Category</th><th style={{ minWidth: 240 }}>Description</th><th style={{ width: 150 }}>Supplier</th><th style={{ width: 92 }}>Unit</th><th style={{ width: 70 }}>Qty</th><th style={{ width: 64 }}>Days</th><th style={{ width: 110 }}>Unit cost</th><th style={{ width: 74 }}>Markup %</th><th style={{ width: 64 }} title="Pass-through: re-billed at cost">Pass</th><th style={{ width: 54 }} title="Agency fee: sell-only">Fee</th><th className="right" style={{ width: 120 }}>Cost</th><th className="right" style={{ width: 120 }}>Sell</th><th style={{ width: 30 }} /></tr></thead>
+          <thead><tr><th style={{ width: 120 }}>Category</th><th style={{ minWidth: 320 }}>Description</th><th style={{ width: 170 }}>Supplier</th><th style={{ width: 92 }}>Unit</th><th style={{ width: 70 }}>Qty</th><th style={{ width: 64 }}>Days</th><th style={{ width: 110 }}>Unit cost</th><th style={{ width: 74 }}>Markup %</th><th style={{ width: 64 }} title="Pass-through: re-billed at cost">Pass</th><th style={{ width: 54 }} title="Agency fee: sell-only">Fee</th><th className="right" style={{ width: 120 }}>Cost</th><th className="right" style={{ width: 120 }}>Sell</th><th style={{ width: 30 }} /></tr></thead>
           <tbody>
             {lines.map((l, i) => {
               const t = lineTotals({ ...l, quantity: safe(l.quantity), days: safe(l.days), unitCost: safe(l.unitCost), overtimeCost: safe(l.overtimeCost), markupPct: safe(l.markupPct) });
@@ -104,14 +127,17 @@ export function CostingEditor(props: {
       </div>
       <div style={{ padding: "14px 20px" }} className="row between">
         {!ro ? (
+          <div className="row" style={{ flex: 1 }}>
+          <button type="button" className={`btn ${builder ? "" : "primary"}`} onClick={() => setBuilder((b) => !b)}>{builder ? "Hide supplier picker" : "+ Add from suppliers"}</button>
           <select value={picker} onChange={(e) => addFromPicker(e.target.value)} style={{ maxWidth: 440 }} aria-label="Add line">
-            <option value="">+ Add line…</option>
+            <option value="">Quick add a single line…</option>
             <option value="blank:">Blank line</option>
             <optgroup label="Internal rate card">{props.rateCard.map((r) => <option key={r.id} value={`rc:${r.id}`}>{r.category} · {r.description} · {formatMoney(r.costRate, "AED")}/{r.unit.replace("_", " ")}</option>)}</optgroup>
             {props.suppliers.filter((s) => s.rates.length).map((s) => (
               <optgroup key={s.id} label={`Supplier · ${s.name}`}>{s.rates.map((r) => <option key={r.id} value={`sr:${r.id}`}>{r.description} · {formatMoney(r.rate, r.currency)}/{r.unit.replace("_", " ")}</option>)}</optgroup>
             ))}
           </select>
+          </div>
         ) : <span />}
         <div className="row">
           <label className="row" style={{ gap: 6 }}><span className="muted" style={{ fontSize: 13 }}>Discount %</span><input value={discount} onChange={(e) => { setDiscount(e.target.value); setSaved(false); }} disabled={ro} style={{ width: 70 }} inputMode="decimal" /></label>

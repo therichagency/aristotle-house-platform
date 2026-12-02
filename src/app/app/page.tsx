@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, asc, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, ne, notInArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireInternal } from "@/lib/auth";
 import { can } from "@/lib/permissions";
@@ -7,6 +7,7 @@ import { calendarItems } from "@/lib/calendar";
 import { addDays } from "@/lib/scheduling";
 import { setTaskStatus } from "@/app/actions/projects";
 import { Badge, fmtDate, fmtDateTime } from "@/components/ui";
+import { D, formatMoney } from "@/lib/money";
 import { NamedButton } from "@/components/NamedButton";
 
 export const metadata = { title: "My Work" };
@@ -22,6 +23,15 @@ export default async function MyWork() {
   const approvals = can(u, "costing:approve") ? await db.select().from(schema.approvalRequests).where(eq(schema.approvalRequests.status, "pending")).orderBy(asc(schema.approvalRequests.createdAt)) : [];
   const opps = await db.select().from(schema.opportunities).where(and(eq(schema.opportunities.ownerId, u.id), ne(schema.opportunities.stageKey, "won"), ne(schema.opportunities.stageKey, "lost"))).orderBy(asc(schema.opportunities.nextActionDue));
   const notes = await db.select().from(schema.notifications).where(and(eq(schema.notifications.userId, u.id), isNull(schema.notifications.readAt))).orderBy(desc(schema.notifications.createdAt)).limit(8);
+  const leader = can(u, "pipeline:view") && (can(u, "costing:approve") || can(u, "finance:view") || can(u, "settings:manage"));
+  let glance: { pipe: string; openDeals: number; live: number; overdueAll: number; inReview: number } | null = null;
+  if (leader) {
+    const openOpps = await db.select({ v: schema.opportunities.value }).from(schema.opportunities).where(notInArray(schema.opportunities.stageKey, ["won", "lost"]));
+    const [{ n: live }] = await db.select({ n: count() }).from(schema.projects).where(inArray(schema.projects.phase, ["planning", "production", "live"]));
+    const [{ n: overdueAll }] = await db.select({ n: count() }).from(schema.tasks).where(and(ne(schema.tasks.status, "done"), lt(schema.tasks.dueDate, t0)));
+    const [{ n: inReview }] = await db.select({ n: count() }).from(schema.creativeVersions).where(eq(schema.creativeVersions.status, "in_review"));
+    glance = { pipe: formatMoney(openOpps.reduce((a, o) => a.add(D(o.v)), D(0))), openDeals: openOpps.length, live, overdueAll, inReview };
+  }
   const agenda = await calendarItems({ from: t0, to: addDays(t0, 14), userId: u.id, includePipeline: true });
   const Row = ({ x }: { x: (typeof tasks)[number] }) => (
     <tr>
@@ -34,6 +44,14 @@ export default async function MyWork() {
   return (
     <>
       <div className="page-head"><div><div className="readout"><span className="dot" />{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Dubai" })}</div><h1>Good to see you, {u.name.split(" ")[0]}.</h1></div></div>
+      {glance && (
+        <div className="stat-row">
+          <Link href="/app/pipeline" className="kpi heat"><div className="readout">Open pipeline</div><div className="v">{glance.pipe}</div><div className="s">{glance.openDeals} live deals</div></Link>
+          <Link href="/app/projects" className="kpi"><div className="readout">Projects in delivery</div><div className="v">{glance.live}</div><div className="s">Planning, production or live</div></Link>
+          <Link href="/app/projects" className="kpi"><div className="readout">Overdue tasks</div><div className="v" style={{ color: glance.overdueAll ? "var(--bad)" : undefined }}>{glance.overdueAll}</div><div className="s">Across every project</div></Link>
+          <Link href="/app/projects" className="kpi"><div className="readout">Creative with clients</div><div className="v">{glance.inReview}</div><div className="s">Versions waiting for client review</div></Link>
+        </div>
+      )}
       <div className="split">
         <div>
           <div className="card">

@@ -105,3 +105,42 @@ export async function submitOnboarding() {
   await audit(db, u.id, "supplier.onboarding_submitted", "supplier", s.id, "Supplier submitted onboarding for review");
   redirect("/supplier?ok=Submitted for review. The Aristotle House procurement team will be in touch.");
 }
+
+const UNIT_ALIASES: Record<string, string> = {
+  item: "item", each: "item", ea: "item", pc: "item", piece: "item", unit: "item",
+  day: "day", daily: "day", "half day": "half_day", half_day: "half_day", "half-day": "half_day",
+  hour: "hour", hr: "hour", hourly: "hour", sqm: "sqm", m2: "sqm", "sq m": "sqm", person: "person", pax: "person", head: "person",
+  "lump sum": "lump_sum", lump_sum: "lump_sum", lumpsum: "lump_sum", fixed: "lump_sum", package: "lump_sum",
+};
+
+/** Paste from Excel or upload a CSV: description, unit, rate, category (optional), valid to (optional). */
+export async function addSupplierRatesBulk(fd: FormData) {
+  const { u, s } = await mySupplier();
+  const { SUPPLIER_CATEGORIES } = await import("@/lib/org");
+  const fallbackCat = str(fd, "defaultCategory") || s.categories[0] || SUPPLIER_CATEGORIES[0];
+  const currency = str(fd, "currency") || "AED";
+  const rows = str(fd, "bulk").split(/\r?\n/).map((l) => l.split(l.includes("\t") ? "\t" : ",").map((c) => c.trim().replace(/^"|"$/g, ""))).filter((c) => c.some(Boolean));
+  const out: (typeof schema.supplierRates.$inferInsert)[] = [];
+  const skipped: string[] = [];
+  for (const c of rows) {
+    const [description, unitRaw = "", rateRaw = "", catRaw = "", validRaw = ""] = c;
+    const rate = rateRaw.replace(/[^\d.]/g, "");
+    if (!description || /^desc/i.test(description)) continue; // header row
+    if (!rate || isNaN(Number(rate))) { skipped.push(description); continue; }
+    const unit = UNIT_ALIASES[unitRaw.toLowerCase()] ?? "item";
+    const category = SUPPLIER_CATEGORIES.find((x) => x.toLowerCase() === catRaw.toLowerCase()) ?? fallbackCat;
+    const validTo = /^\d{4}-\d{2}-\d{2}$/.test(validRaw) ? validRaw : null;
+    out.push({ supplierId: s.id, category, description, unit, rate, currency, validTo });
+  }
+  if (!out.length) redirect("/supplier?error=" + encodeURIComponent("Nothing to add. Each line needs a description, unit and price.") + "#rates");
+  await db.insert(schema.supplierRates).values(out);
+  await audit(db, u.id, "supplier.rates_imported", "supplier", s.id, `Supplier added ${out.length} rates in bulk`);
+  redirect("/supplier?ok=" + encodeURIComponent(`${out.length} prices added${skipped.length ? `, ${skipped.length} skipped (no price)` : ""}`) + "#rates");
+}
+
+export async function updateSupplierRate(fd: FormData) {
+  const { s } = await mySupplier();
+  await db.update(schema.supplierRates).set({ description: str(fd, "description"), unit: str(fd, "unit") || "item", rate: decStr(fd, "rate"), category: str(fd, "category"), validTo: opt(fd, "validTo") })
+    .where(and(eq(schema.supplierRates.id, str(fd, "id")), eq(schema.supplierRates.supplierId, s.id)));
+  redirect("/supplier?ok=Price updated#rates");
+}

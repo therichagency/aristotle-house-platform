@@ -36,9 +36,9 @@ export default async function CostingPage({ params, searchParams }: { params: Pr
       <OkNote m={sp.ok} />
       <div className="row between" style={{ marginBottom: 14 }}>
         <div className="row">
-          {options.map((o, i) => (
-            <Link key={o.id} href={`?option=${o.id}`} className={`btn ${o.id === current.id ? "bone" : ""}`}>{o.key} · {o.name}{o.isRecommended ? " ★" : ""}{states[i].needed && !states[i].approved ? " ⚑" : ""}</Link>
-          ))}
+          <div className="seg">{options.map((o, i) => (
+            <Link key={o.id} href={`?option=${o.id}`} className={`btn ${o.id === current.id ? "on" : ""}`}>{o.key} · {o.name}{o.isRecommended ? " ★" : ""}{states[i].needed && !states[i].approved ? " ⚑" : ""}</Link>
+          ))}</div>
           {editable && <form action={addOption}><input type="hidden" name="opportunityId" value={id} /><button className="btn ghost">+ New option</button></form>}
           {editable && <form action={addOption}><input type="hidden" name="opportunityId" value={id} /><input type="hidden" name="copyFrom" value={current.id} /><button className="btn ghost">Duplicate {current.key}</button></form>}
         </div>
