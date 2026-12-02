@@ -17,6 +17,7 @@ export async function saveOrgSettings(fd: FormData) {
   const next = {
     ...s, currency: str(fd, "currency") || s.currency, taxName: str(fd, "taxName") || s.taxName, taxRatePct: decStr(fd, "taxRatePct", s.taxRatePct),
     timezone: str(fd, "timezone") || s.timezone, lowMarginPct: decStr(fd, "lowMarginPct", s.lowMarginPct), maxDiscountPct: decStr(fd, "maxDiscountPct", s.maxDiscountPct),
+    fxRates: Object.fromEntries(["SAR", "USD"].map((c) => [c, decStr(fd, `fx_${c}`, s.fxRates?.[c] ?? (c === "SAR" ? "0.9793" : "3.6725"))]).concat([["AED", "1"]])),
     currencies: str(fd, "currencies").split(",").map((x) => x.trim().toUpperCase()).filter(Boolean),
     numbering: { proposal: str(fd, "numProposal") || s.numbering.proposal, project: str(fd, "numProject") || s.numbering.project },
     brand: { ...s.brand, name: str(fd, "brandName") || s.brand.name, proposalFooter: str(fd, "proposalFooter") || s.brand.proposalFooter, textFont: str(fd, "textFont") || s.brand.textFont },

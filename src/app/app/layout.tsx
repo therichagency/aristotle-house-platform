@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, count, eq, isNull } from "drizzle-orm";
+import { and, count, eq, isNull, lte } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireInternal } from "@/lib/auth";
 import { can, roleLabels } from "@/lib/permissions";
@@ -11,10 +11,15 @@ import { Icon } from "@/components/Icon";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const u = await requireInternal();
   const [{ n: unread }] = await db.select({ n: count() }).from(schema.notifications).where(and(eq(schema.notifications.userId, u.id), isNull(schema.notifications.readAt)));
+  const t0 = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+  const [{ n: dueFus }] = await db.select({ n: count() }).from(schema.followUps).where(and(eq(schema.followUps.assigneeId, u.id), isNull(schema.followUps.doneAt), lte(schema.followUps.dueDate, t0)));
+  const alerts = unread + dueFus;
   const items: NavItem[] = [
     { href: "/app", label: "My Work", exact: true, icon: "home" },
+    ...(can(u, "pipeline:view") ? [{ href: "/app/dashboard", label: "Dashboard", icon: "chart" }] : []),
     ...(can(u, "pipeline:view") ? [{ href: "/app/pipeline", label: "Pipeline", icon: "pipeline", section: "Sell" }] : []),
-    ...(can(u, "accounts:view") ? [{ href: "/app/accounts", label: "Accounts", icon: "accounts", section: "Sell" }] : []),
+    ...(can(u, "accounts:view") ? [{ href: "/app/accounts", label: "Accounts", icon: "accounts", section: "Sell" }, { href: "/app/contacts", label: "Contacts", icon: "user", section: "Sell" }] : []),
+    ...(can(u, "pipeline:view") ? [{ href: "/app/reports", label: "Sales reports", icon: "report", section: "Sell" }] : []),
     { href: "/app/projects", label: "Projects", icon: "projects", section: "Deliver" },
     { href: "/app/calendar", label: "Calendar", icon: "calendar", section: "Deliver" },
     { href: "/app/suppliers", label: "Suppliers", icon: "suppliers", section: "Deliver" },
@@ -62,7 +67,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 </div>
               </details>
             )}
-            <Link href="/app" className="icon-btn" title={unread ? `${unread} unread notifications` : "Notifications"}><Icon name="bell" />{unread > 0 && <span className="pip" />}</Link>
+            <Link href="/app" className="icon-btn" title={alerts ? `${unread} unread, ${dueFus} follow-ups due` : "Notifications"}><Icon name="bell" />{alerts > 0 && <span className="pip">{alerts > 9 ? "9+" : alerts}</span>}</Link>
           </div>
         </div>
         <div className="page">{children}</div>

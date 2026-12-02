@@ -3,6 +3,7 @@ import { db, schema } from "@/db";
 import { requireInternal } from "@/lib/auth";
 import { can, assertCan, roleLabels, matrixFor, type Role } from "@/lib/permissions";
 import { getOrg } from "@/lib/org";
+import { emailProvider } from "@/lib/email";
 import { saveOrgSettings, inviteInternalUser, updateUser } from "@/app/actions/admin";
 import { PageHead, Badge, fmtDateTime, OkNote, ErrorNote } from "@/components/ui";
 
@@ -23,6 +24,21 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     <>
       <PageHead kicker="Organisation" title="Settings" />
       <OkNote m={sp.ok} /><ErrorNote e={sp.error} />
+      {admin && (() => {
+        const demo = [...users, ...externals].filter((x) => x.email.endsWith(".demo")).length;
+        const items = [
+          { ok: !!emailProvider(), t: "Email sending", d: emailProvider() ? `Connected via ${emailProvider() === "resend" ? "Resend" : "Postmark"}. Invitations, quote requests and alerts go out by email.` : "Not connected. Add RESEND_API_KEY (or POSTMARK_SERVER_TOKEN) and EMAIL_FROM in Vercel. Until then, invitation links show on screen and alerts are in-app only." },
+          { ok: !!process.env.APP_URL, t: "Public web address", d: process.env.APP_URL ? `Links in emails point to ${process.env.APP_URL}.` : "APP_URL isn't set, so links use the Vercel address. Set it when you add your own domain." },
+          { ok: demo === 0, t: "Demo data removed", d: demo ? `${demo} demo logins still active. Run npm run go-live with your details to clear the demo and create your Leadership login.` : "No demo logins." },
+          { ok: process.env.STORAGE_DRIVER === "blob", t: "Private file storage", d: process.env.STORAGE_DRIVER === "blob" ? "Files are stored privately in Vercel Blob." : "Files are stored on the local disk (development only)." },
+        ];
+        return (
+          <div className="card golive" style={{ marginBottom: 16 }}>
+            <div className="card-head"><h2>Go-live checklist</h2><span className="faint" style={{ fontSize: 12 }}>{items.filter((i) => i.ok).length} of {items.length} done</span></div>
+            <div className="grid g2">{items.map((i) => <div key={i.t} className={`gl ${i.ok ? "ok" : ""}`}><span className="gl-ic">{i.ok ? "✓" : "!"}</span><div><b>{i.t}</b><p className="faint" style={{ fontSize: 12.5, margin: "3px 0 0" }}>{i.d}</p></div></div>)}</div>
+          </div>
+        );
+      })()}
       {admin && (
         <div className="grid g2">
           <form action={saveOrgSettings} className="card">
@@ -30,6 +46,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <div className="form-grid">
               <label className="f"><span>Operating currency</span><input name="currency" defaultValue={s.currency} /></label>
               <label className="f"><span>Other currencies</span><input name="currencies" defaultValue={s.currencies.join(", ")} /></label>
+              <label className="f"><span>1 SAR in {s.currency}</span><input name="fx_SAR" defaultValue={s.fxRates?.SAR ?? "0.9793"} /></label>
+              <label className="f"><span>1 USD in {s.currency}</span><input name="fx_USD" defaultValue={s.fxRates?.USD ?? "3.6725"} /></label>
               <label className="f"><span>Tax name</span><input name="taxName" defaultValue={s.taxName} /></label>
               <label className="f"><span>Default tax rate %</span><input name="taxRatePct" defaultValue={s.taxRatePct} /></label>
               <label className="f"><span>Minimum margin before approval %</span><input name="lowMarginPct" defaultValue={s.lowMarginPct} /></label>

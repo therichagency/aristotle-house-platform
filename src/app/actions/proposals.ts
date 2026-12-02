@@ -1,4 +1,5 @@
 "use server";
+import { insertNotifications } from "@/lib/email";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
@@ -188,7 +189,7 @@ export async function issueProposal(fd: FormData) {
     await tx.update(schema.opportunities).set({ stageKey: "proposal_sent", probability: 60, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, p.opportunityId));
     await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: p.opportunityId, kind: "system", body: `Proposal ${p.ref} version ${number} issued to ${contacts.map((c) => c.name).join(", ")}`, authorId: u.id });
     const linked = contacts.filter((c) => c.userId);
-    if (linked.length) await tx.insert(schema.notifications).values(linked.map((c) => ({ userId: c.userId!, title: `New proposal: ${p.title}`, body: `Version ${number} is ready for your review.`, href: `/client/proposals/${v.id}` })));
+    if (linked.length) await insertNotifications(tx, linked.map((c) => ({ userId: c.userId!, title: `New proposal: ${p.title}`, body: `Version ${number} is ready for your review.`, href: `/client/proposals/${v.id}` })));
     await audit(tx, u.id, "proposal.issued", "proposal_version", v.id, `Issued ${p.ref} v${number} (options ${optionKeys.join(", ")}) to ${contacts.map((c) => c.name).join(", ")}`, { optionKeys, recipients });
     return { versionId: v.id, number };
   }).catch(async (e) => {
@@ -226,10 +227,10 @@ export async function approveProposal(fd: FormData) {
       await tx.insert(schema.proposalApprovals).values({ versionId, optionKey, contactId: rec.c.id, userId: u.id, approverName: u.name, comment: opt(fd, "comment"), ip, userAgent: h.get("user-agent") });
       await tx.update(schema.proposalVersions).set({ status: "approved" }).where(eq(schema.proposalVersions.id, versionId));
       await tx.update(schema.proposals).set({ status: "approved" }).where(eq(schema.proposals.id, p.id));
-      await tx.update(schema.opportunities).set({ stageKey: "won", probability: 100, winLossReason: `Client approved ${p.ref} v${v.number} option ${optionKey}`, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, p.opportunityId));
+      await tx.update(schema.opportunities).set({ stageKey: "won", probability: 100, closedAt: new Date(), winLossReason: `Client approved ${p.ref} v${v.number} option ${optionKey}`, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, p.opportunityId));
       await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: p.opportunityId, kind: "system", body: `${u.name} approved ${p.ref} version ${v.number}, option ${optionKey} (${option.name})`, authorId: u.id });
       const [o] = await tx.select().from(schema.opportunities).where(eq(schema.opportunities.id, p.opportunityId));
-      if (o.ownerId) await tx.insert(schema.notifications).values({ userId: o.ownerId, title: `Approved: ${p.title}`, body: `${u.name} approved version ${v.number}, option ${optionKey}.`, href: `/app/opportunities/${o.id}/proposal` });
+      if (o.ownerId) await insertNotifications(tx, { userId: o.ownerId, title: `Approved: ${p.title}`, body: `${u.name} approved version ${v.number}, option ${optionKey}.`, href: `/app/opportunities/${o.id}/proposal` });
       await audit(tx, u.id, "proposal.approved", "proposal_version", versionId, `${u.name} approved ${p.ref} v${v.number} option ${optionKey}`, { optionKey, ip });
     });
   } catch (e) {
@@ -255,7 +256,7 @@ export async function requestRevision(fd: FormData) {
     await tx.update(schema.proposalVersions).set({ status: "revision_requested", revisionNote: body }).where(eq(schema.proposalVersions.id, versionId));
     await tx.update(schema.opportunities).set({ stageKey: "negotiation", probability: 75, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, p.opportunityId));
     const [o] = await tx.select().from(schema.opportunities).where(eq(schema.opportunities.id, p.opportunityId));
-    if (o.ownerId) await tx.insert(schema.notifications).values({ userId: o.ownerId, title: `Revision requested: ${p.title}`, body, href: `/app/opportunities/${o.id}/proposal` });
+    if (o.ownerId) await insertNotifications(tx, { userId: o.ownerId, title: `Revision requested: ${p.title}`, body, href: `/app/opportunities/${o.id}/proposal` });
     await audit(tx, u.id, "proposal.revision_requested", "proposal_version", versionId, `${u.name} requested a revision: ${body}`);
   });
   redirect(`${back}?ok=${encodeURIComponent("Your revision request has been sent to the team.")}`);

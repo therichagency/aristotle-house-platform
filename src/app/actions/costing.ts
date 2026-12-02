@@ -1,4 +1,5 @@
 "use server";
+import { insertNotifications } from "@/lib/email";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -141,7 +142,7 @@ export async function requestApproval(fd: FormData) {
   await db.transaction(async (tx) => {
     const [r] = await tx.insert(schema.approvalRequests).values({ kind: st.reasons[0].startsWith("margin") ? "low_margin" : "discount", entityType: "estimate_option", entityId: o.id, fingerprint: fingerprint(o), reason: `Option ${o.key}: ${st.reasons.join("; ")}. Sell ${formatMoney(o.totals.sell)}, GP ${formatMoney(o.totals.grossProfit)}.${str(fd, "note") ? " " + str(fd, "note") : ""}`, requestedBy: u.id }).returning();
     const approvers = (await tx.select().from(schema.users)).filter((x) => x.kind === "internal" && (x.role === "admin" || x.role === "finance"));
-    if (approvers.length) await tx.insert(schema.notifications).values(approvers.map((a) => ({ userId: a.id, title: "Margin approval needed", body: r.reason, href: `/app/opportunities/${oppId}/costing` })));
+    if (approvers.length) await insertNotifications(tx, approvers.map((a) => ({ userId: a.id, title: "Margin approval needed", body: r.reason, href: `/app/opportunities/${oppId}/costing` })));
     await audit(tx, u.id, "approval.requested", "estimate_option", o.id, r.reason);
   });
   redirect(`/app/opportunities/${oppId}/costing?ok=Approval requested`);
@@ -156,7 +157,7 @@ export async function decideApproval(fd: FormData) {
   if (!r || r.status !== "pending") redirect(str(fd, "back") || "/app/finance");
   await db.transaction(async (tx) => {
     await tx.update(schema.approvalRequests).set({ status: decision, decidedBy: u.id, decidedAt: new Date(), note: str(fd, "note") || null }).where(eq(schema.approvalRequests.id, id));
-    if (r.requestedBy) await tx.insert(schema.notifications).values({ userId: r.requestedBy, title: `Margin approval ${decision}`, body: r.reason });
+    if (r.requestedBy) await insertNotifications(tx, { userId: r.requestedBy, title: `Margin approval ${decision}`, body: r.reason });
     await audit(tx, u.id, `approval.${decision}`, r.entityType, r.entityId, `${decision}: ${r.reason}`);
   });
   redirect(str(fd, "back") || "/app/finance");

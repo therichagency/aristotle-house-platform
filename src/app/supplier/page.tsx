@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { supplierIdFor } from "@/lib/permissions";
@@ -6,6 +6,8 @@ import { SUPPLIER_CATEGORIES, UNITS } from "@/lib/org";
 import { saveSupplierProfile, addSupplierRate, deleteSupplierRate, uploadSupplierDocument, submitOnboarding, updateSupplierRate } from "@/app/actions/suppliers";
 import { Badge, Money, fmtDate, ErrorNote, OkNote } from "@/components/ui";
 import { CoverageField, BulkPriceImport } from "@/components/SupplierFields";
+import { QuoteResponseForm } from "@/components/RfqForms";
+import { declineQuote } from "@/app/actions/rfq";
 
 export const metadata = { title: "Supplier portal" };
 
@@ -27,6 +29,11 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
   if (s.status === "suspended") return <div className="notice bad">This supplier account is suspended. Contact Aristotle House procurement.</div>;
   const rates = await db.select().from(schema.supplierRates).where(eq(schema.supplierRates.supplierId, sid));
   const docs = await db.select().from(schema.files).where(and(eq(schema.files.ownerType, "supplier"), eq(schema.files.ownerId, sid)));
+  const rfqs = await db.select().from(schema.quoteRequests).where(eq(schema.quoteRequests.supplierId, sid)).orderBy(desc(schema.quoteRequests.createdAt));
+  const responses = rfqs.length ? await db.select().from(schema.quoteResponses).where(inArray(schema.quoteResponses.requestId, rfqs.map((r) => r.id))).orderBy(desc(schema.quoteResponses.submittedAt)) : [];
+  const latest = (id: string) => responses.find((x) => x.requestId === id);
+  const openRfqs = rfqs.filter((r) => r.status === "sent" || r.status === "quoted");
+  const doneRfqs = rfqs.filter((r) => !(r.status === "sent" || r.status === "quoted"));
   const steps = [
     { id: "profile", label: "Company", done: !!s.phone && !!s.email },
     { id: "services", label: "Services and coverage", done: s.categories.length > 0 && s.coverage.length > 0 && !!s.capabilities },
@@ -38,6 +45,8 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
   const pct = Math.round((steps.filter((x) => x.done).length / steps.length) * 100);
   const next = steps.find((x) => !x.done);
   const missing = [!s.categories.length && "service categories", !s.coverage.length && "coverage areas", !s.tradeLicenceNo && "trade licence number", !s.insuranceExpiry && "insurance expiry"].filter(Boolean) as string[];
+  const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+  const expired = rates.filter((r) => r.validTo && r.validTo < today);
   const byCat = SUPPLIER_CATEGORIES.map((c) => ({ c, rows: rates.filter((r) => r.category === c) })).filter((g) => g.rows.length);
 
   return (
@@ -51,6 +60,33 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
         <div className="onb-ring" style={{ ["--p" as string]: pct }}><div><b>{pct}%</b><span>complete</span></div></div>
       </div>
       <OkNote m={sp.ok} /><ErrorNote e={sp.error} />
+
+      {rfqs.length > 0 && (
+        <section className="card rfq-inbox" id="rfq" style={{ marginBottom: 20 }}>
+          <div className="card-head"><div><div className="readout"><span className="dot" />Quote requests</div><h2 style={{ marginTop: 8 }}>{openRfqs.filter((r) => r.status === "sent").length ? `${openRfqs.filter((r) => r.status === "sent").length} waiting for your price` : "Your quotes"}</h2></div></div>
+          {openRfqs.map((r) => {
+            const prev = latest(r.id);
+            const late = r.dueDate && r.dueDate < today && r.status === "sent";
+            return (
+              <details key={r.id} id={`rfq-${r.id}`} className="rfq-card" open={r.status === "sent"}>
+                <summary>
+                  <span className="mono faint">{r.ref}</span>
+                  <b style={{ flex: 1 }}>{r.title}</b>
+                  {r.dueDate && <span className="faint" style={{ fontSize: 12, color: late ? "var(--bad)" : undefined }}>reply by {fmtDate(r.dueDate, false)}</span>}
+                  <Badge s={r.status === "sent" ? "pending" : "issued"}>{r.status === "sent" ? "needs your price" : `quoted ${prev ? prev.currency + " " + Number(prev.total).toLocaleString("en-GB") : ""}`}</Badge>
+                </summary>
+                <div style={{ padding: "4px 18px 18px" }}>
+                  {r.brief && <p className="muted" style={{ whiteSpace: "pre-wrap", marginBottom: 14 }}>{r.brief}</p>}
+                  {r.items.some((i) => i.notes) && <ul className="hint" style={{ margin: "0 0 12px", paddingLeft: 18 }}>{r.items.filter((i) => i.notes).map((i, k) => <li key={k}>{i.description}: {i.notes}</li>)}</ul>}
+                  <QuoteResponseForm requestId={r.id} items={r.items} previous={prev ? { lines: prev.lines, currency: prev.currency, validUntil: prev.validUntil, leadTimeDays: prev.leadTimeDays, notes: prev.notes } : undefined} />
+                  {r.status === "sent" && <form action={declineQuote} className="row" style={{ marginTop: 10 }}><input type="hidden" name="requestId" value={r.id} /><input name="reason" placeholder="Can't quote? Tell us why (optional)" style={{ flex: 1 }} /><button className="btn ghost sm">Decline</button></form>}
+                </div>
+              </details>
+            );
+          })}
+          {doneRfqs.length > 0 && <div className="faint" style={{ fontSize: 12.5, marginTop: 12 }}>Earlier: {doneRfqs.map((r) => `${r.ref} ${r.title} (${r.status})`).join(" · ")}</div>}
+        </section>
+      )}
 
       <div className="onb">
         <aside className="onb-steps">
@@ -98,6 +134,7 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
 
           <section className="card" id="rates">
             <StepHead n={4} title="Your price list" sub="Add prices one at a time, or paste your whole price list from Excel. Producers pick from these when they build a quote." done={steps[3].done} />
+            {expired.length > 0 && <div className="notice warn" style={{ marginBottom: 14 }}>{expired.length} of your prices {expired.length > 1 ? "have" : "has"} expired, so producers can't pick {expired.length > 1 ? "them" : "it"} for quotes. Open the price and update the date.</div>}
             <form action={addSupplierRate} className="row add-rate">
               <select name="category" defaultValue={s.categories[0] ?? SUPPLIER_CATEGORIES[0]} style={{ width: 160 }} aria-label="Category">{SUPPLIER_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select>
               <input name="description" placeholder="What it is, e.g. Brand ambassador, 10-hour day" style={{ flex: 2, minWidth: 220 }} required aria-label="Description" />
@@ -121,7 +158,7 @@ export default async function SupplierHome({ searchParams }: { searchParams: Pro
                         <span className="d">{r.description}</span>
                         <span className="faint">per {r.unit.replace("_", " ")}</span>
                         <span className="num p"><Money v={r.rate} c={r.currency} d={2} /></span>
-                        <span className="faint" style={{ fontSize: 12, width: 110, textAlign: "right" }}>{r.validTo ? `until ${fmtDate(r.validTo, false)}` : "no expiry"}</span>
+                        <span className="faint" style={{ fontSize: 12, width: 110, textAlign: "right" }}>{r.validTo && r.validTo < today ? <span style={{ color: "var(--warn)" }}>expired {fmtDate(r.validTo, false)}</span> : r.validTo ? `until ${fmtDate(r.validTo, false)}` : "no expiry"}</span>
                         <span className="btn ghost sm">Edit</span>
                       </summary>
                       <div className="row" style={{ padding: "4px 14px 14px" }}>

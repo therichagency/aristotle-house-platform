@@ -1,5 +1,13 @@
 # Backlog
 
+## Done since Phase 1
+- Supplier quote requests: send from costing to several suppliers, suppliers price it in their portal, replies compare side by side and drop into costing
+- Supplier prices in SAR or USD converted at the Settings rate; expired prices hidden from quoting and flagged to the supplier
+- Deal page with stage track, won and lost with reasons, follow-ups with reminders, timeline, quick updates
+- Contacts directory and contact pages; follow-ups on deals, accounts and contacts; My Work follow-up list
+- Leadership dashboard with animated charts; sales reports by owner, source, loss reason, month and client
+- Email sending through Resend or Postmark once a key is added; go-live script and checklist
+
 ## Phase 2: run production and close the job
 - Supplier RFQs from the directory: brief per supplier, availability, options, quote revisions and expiry, provisional holds, side-by-side quote comparison feeding costing
 - Purchase orders, supplier deposits, delivery tracking, supplier invoices matched to POs and approved changes
@@ -24,7 +32,7 @@
 ## Integrations that need credentials or a business decision
 | Integration | What's needed |
 |---|---|
-| Email sending | Provider choice (Postmark, Resend, Microsoft 365 or Google Workspace), sending domain and DNS (SPF, DKIM). Until then invitation links are shown on screen to copy |
+| Email sending | Built in. Add RESEND_API_KEY (or POSTMARK_SERVER_TOKEN) and EMAIL_FROM in Vercel, and verify the sending domain (SPF, DKIM) with the provider |
 | Google Calendar / Outlook | OAuth app registration and a decision that this platform is the source of truth (one-way out first) |
 | Accounting | Which system (Xero, QuickBooks, Zoho Books, NetSuite) and which side owns invoices and payments once connected |
 | E-signature | DocuSign is already connected to Claude; needs an account, templates and a decision on who signs for Aristotle House |

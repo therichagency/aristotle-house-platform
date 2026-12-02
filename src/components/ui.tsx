@@ -1,6 +1,6 @@
 import { formatMoney } from "@/lib/money";
 
-export function PageHead({ kicker, title, children }: { kicker?: string; title: React.ReactNode; children?: React.ReactNode }) {
+export function PageHead({ kicker, title, children }: { kicker?: React.ReactNode; title: React.ReactNode; children?: React.ReactNode }) {
   return (
     <div className="page-head">
       <div>

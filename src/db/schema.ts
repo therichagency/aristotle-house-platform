@@ -32,6 +32,8 @@ export type OrgSettings = {
   lowMarginPct: string;
   maxDiscountPct: string;
   numbering: { proposal: string; project: string };
+  /** Value of 1 unit of each currency in the org currency, e.g. { SAR: "0.98", USD: "3.6725" } */
+  fxRates?: Record<string, string>;
   brand: {
     name: string;
     wordmark: string;
@@ -170,6 +172,7 @@ export const opportunities = pgTable("opportunities", {
   winLossReason: text("win_loss_reason"),
   forecastMarginPct: numeric("forecast_margin_pct", { precision: 6, scale: 2 }),
   lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex("opportunities_ref_uq").on(t.ref)]);
@@ -690,3 +693,52 @@ export const creativeDecisions = pgTable("creative_decisions", {
   note: text("note"),
   createdAt: createdAt(),
 });
+
+
+/* ---------- Sales follow-ups: reminders on deals, accounts and contacts ---------- */
+
+export const followUps = pgTable("follow_ups", {
+  id: id(),
+  entityType: text("entity_type").notNull(), // opportunity | account | contact
+  entityId: uuid("entity_id").notNull(),
+  title: text("title").notNull(),
+  kind: text("kind").notNull().default("call"), // call | email | meeting | todo
+  dueDate: date("due_date").notNull(),
+  assigneeId: uuid("assignee_id").notNull().references(() => users.id),
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [index("follow_ups_entity_idx").on(t.entityType, t.entityId), index("follow_ups_assignee_idx").on(t.assigneeId, t.dueDate)]);
+
+/* ---------- Supplier quote requests (RFQ) ---------- */
+
+export type RfqItem = { description: string; unit: string; quantity: string; days: string; notes?: string };
+export type RfqResponseLine = { description: string; unit: string; quantity: string; days: string; unitPrice: string };
+
+export const quoteRequests = pgTable("quote_requests", {
+  id: id(),
+  ref: text("ref").notNull(),
+  opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+  supplierId: uuid("supplier_id").notNull().references(() => suppliers.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  brief: text("brief"),
+  category: text("category"),
+  items: jsonb("items").$type<RfqItem[]>().notNull().default([]),
+  dueDate: date("due_date"),
+  status: text("status").notNull().default("sent"), // sent | quoted | declined | accepted | closed
+  createdBy: uuid("created_by").references(() => users.id),
+  createdAt: createdAt(),
+}, (t) => [index("quote_requests_opp_idx").on(t.opportunityId), index("quote_requests_supplier_idx").on(t.supplierId)]);
+
+export const quoteResponses = pgTable("quote_responses", {
+  id: id(),
+  requestId: uuid("request_id").notNull().references(() => quoteRequests.id, { onDelete: "cascade" }),
+  lines: jsonb("lines").$type<RfqResponseLine[]>().notNull().default([]),
+  currency: text("currency").notNull().default("AED"),
+  total: money("total").notNull().default("0"),
+  validUntil: date("valid_until"),
+  leadTimeDays: integer("lead_time_days"),
+  notes: text("notes"),
+  submittedBy: uuid("submitted_by").references(() => users.id),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("quote_responses_req_idx").on(t.requestId)]);

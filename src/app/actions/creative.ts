@@ -1,4 +1,5 @@
 "use server";
+import { insertNotifications } from "@/lib/email";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, max, ne } from "drizzle-orm";
@@ -89,7 +90,7 @@ async function doShare(versionId: string, userId: string) {
     await tx.update(schema.creativeAssets).set({ status: "in_review", currentVersionId: v.id, updatedAt: new Date() }).where(eq(schema.creativeAssets.id, a.id));
     const contacts = await tx.select({ c: schema.contacts }).from(schema.projectContacts).innerJoin(schema.contacts, eq(schema.contacts.id, schema.projectContacts.contactId)).where(eq(schema.projectContacts.projectId, a.projectId));
     const users = contacts.map((x) => x.c.userId).filter(Boolean) as string[];
-    if (users.length) await tx.insert(schema.notifications).values(users.map((uid) => ({ userId: uid, title: `Ready for review: ${a.title}`, body: `Version ${v.number}${v.note ? ": " + v.note : ""}`, href: `/client/creative/${a.id}` })));
+    if (users.length) await insertNotifications(tx, users.map((uid) => ({ userId: uid, title: `Ready for review: ${a.title}`, body: `Version ${v.number}${v.note ? ": " + v.note : ""}`, href: `/client/creative/${a.id}` })));
     await audit(tx, userId, "creative.shared", "creative_version", v.id, `Shared "${a.title}" v${v.number} with the client`);
   });
 }
@@ -136,11 +137,11 @@ export async function addCreativeComment(input: z.infer<typeof CommentInput>): P
       await tx.insert(schema.creativeComments).values({ versionId: v.id, userId: u.id, body: p.data.body, x: p.data.x?.toFixed(3) ?? null, y: p.data.y?.toFixed(3) ?? null, timeSeconds: p.data.timeSeconds?.toFixed(3) ?? null, isInternal: internalNote });
       if (u.kind === "client") {
         const members = await tx.select().from(schema.projectMembers).where(eq(schema.projectMembers.projectId, a.projectId));
-        if (members.length) await tx.insert(schema.notifications).values(members.map((m) => ({ userId: m.userId, title: `Client comment on ${a.title} v${v.number}`, body: p.data.body.slice(0, 200), href: `/app/projects/${a.projectId}/creative/${a.id}?v=${v.id}` })));
+        if (members.length) await insertNotifications(tx, members.map((m) => ({ userId: m.userId, title: `Client comment on ${a.title} v${v.number}`, body: p.data.body.slice(0, 200), href: `/app/projects/${a.projectId}/creative/${a.id}?v=${v.id}` })));
       } else if (!internalNote && v.sharedAt) {
         const contacts = await tx.select({ c: schema.contacts }).from(schema.projectContacts).innerJoin(schema.contacts, eq(schema.contacts.id, schema.projectContacts.contactId)).where(eq(schema.projectContacts.projectId, a.projectId));
         const ids = contacts.map((x) => x.c.userId).filter(Boolean) as string[];
-        if (ids.length) await tx.insert(schema.notifications).values(ids.map((uid) => ({ userId: uid, title: `Reply on ${a.title}`, body: p.data.body.slice(0, 200), href: `/client/creative/${a.id}?v=${v.id}` })));
+        if (ids.length) await insertNotifications(tx, ids.map((uid) => ({ userId: uid, title: `Reply on ${a.title}`, body: p.data.body.slice(0, 200), href: `/client/creative/${a.id}?v=${v.id}` })));
       }
     });
     revalidatePath(`/app/projects/${a.projectId}/creative/${a.id}`);
@@ -182,7 +183,7 @@ export async function decideCreative(fd: FormData) {
     await tx.update(schema.creativeVersions).set({ status: decision }).where(eq(schema.creativeVersions.id, v.id));
     await tx.update(schema.creativeAssets).set({ status: decision, updatedAt: new Date() }).where(eq(schema.creativeAssets.id, a.id));
     const members = await tx.select().from(schema.projectMembers).where(eq(schema.projectMembers.projectId, a.projectId));
-    if (members.length) await tx.insert(schema.notifications).values(members.map((m) => ({ userId: m.userId, title: `${decision === "approved" ? "Approved" : "Changes requested"}: ${a.title} v${v.number}`, body: `${u.name}${str(fd, "note") ? ": " + str(fd, "note") : ""}`, href: `/app/projects/${a.projectId}/creative/${a.id}?v=${v.id}` })));
+    if (members.length) await insertNotifications(tx, members.map((m) => ({ userId: m.userId, title: `${decision === "approved" ? "Approved" : "Changes requested"}: ${a.title} v${v.number}`, body: `${u.name}${str(fd, "note") ? ": " + str(fd, "note") : ""}`, href: `/app/projects/${a.projectId}/creative/${a.id}?v=${v.id}` })));
     await audit(tx, u.id, decision === "approved" ? "creative.approved" : "creative.changes_requested", "creative_version", v.id, `${u.name} ${decision === "approved" ? "approved" : "requested changes to"} "${a.title}" v${v.number}${str(fd, "note") ? ": " + str(fd, "note") : ""}`);
   });
   redirect(`${back}&ok=` + encodeURIComponent(decision === "approved" ? `Approved. Thank you, the team has been notified.` : "Thanks. Your comments are with the team and they'll share a new version."));

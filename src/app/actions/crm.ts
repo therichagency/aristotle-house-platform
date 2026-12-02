@@ -69,6 +69,7 @@ export async function updateOpportunity(fd: FormData) {
       expectedCloseDate: opt(fd, "expectedCloseDate"), pitchDeadline: opt(fd, "pitchDeadline"), eventDate: opt(fd, "eventDate"),
       nextAction: opt(fd, "nextAction"), nextActionDue: opt(fd, "nextActionDue"), winLossReason: opt(fd, "winLossReason"),
       primaryContactId: opt(fd, "primaryContactId"), lastActivityAt: new Date(), updatedAt: new Date(),
+      ...(stage && stageKey !== before.stageKey ? { closedAt: stage.isWon || stage.isLost ? new Date() : null } : {}),
     }).where(eq(schema.opportunities.id, id));
     if (stage && stageKey !== before.stageKey) {
       await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: id, kind: "system", body: `Stage moved from ${before.stageKey.replace(/_/g, " ")} to ${stage.name}`, authorId: u.id });
@@ -86,10 +87,11 @@ export async function moveStage(fd: FormData) {
   const stage = (await getStages()).find((s) => s.key === stageKey);
   if (!stage || stage.isLost) redirect(`/app/opportunities/${id}`);
   await db.transaction(async (tx) => {
-    await tx.update(schema.opportunities).set({ stageKey, probability: stage.defaultProbability, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, id));
+    await tx.update(schema.opportunities).set({ stageKey, probability: stage.defaultProbability, lastActivityAt: new Date(), closedAt: stage.isWon ? new Date() : null }).where(eq(schema.opportunities.id, id));
     await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: id, kind: "system", body: `Stage moved to ${stage.name}`, authorId: u.id });
   });
   revalidatePath("/app/pipeline");
+  revalidatePath(`/app/opportunities/${id}`);
 }
 
 export async function setGoNoGo(fd: FormData) {
@@ -296,4 +298,56 @@ export async function mergeContacts(fd: FormData) {
     await audit(tx, u.id, "contact.merged", "contact", keepId, `Merged duplicate contact`);
   });
   redirect(`/app/accounts/duplicates?ok=Contacts merged`);
+}
+
+
+/** Inline edits on the deal page: only the fields sent are changed. */
+export async function patchOpportunity(fd: FormData) {
+  const u = await requireInternal();
+  assertCan(u, "pipeline:edit");
+  const id = str(fd, "id");
+  const set: Record<string, unknown> = { updatedAt: new Date(), lastActivityAt: new Date() };
+  const has = (k: string) => fd.has(k);
+  if (has("title") && str(fd, "title")) set.title = str(fd, "title");
+  if (has("ownerId")) set.ownerId = opt(fd, "ownerId");
+  if (has("value")) set.value = decStr(fd, "value");
+  if (has("probability")) set.probability = Math.max(0, Math.min(100, intOr(fd, "probability", 0)));
+  for (const k of ["nextAction", "nextActionDue", "pitchDeadline", "eventDate", "expectedCloseDate", "primaryContactId"] as const) if (has(k)) set[k] = opt(fd, k);
+  await db.update(schema.opportunities).set(set).where(eq(schema.opportunities.id, id));
+  revalidatePath(`/app/opportunities/${id}`);
+}
+
+export async function closeDeal(fd: FormData) {
+  const u = await requireInternal();
+  assertCan(u, "pipeline:edit");
+  const id = str(fd, "id"); const outcome = str(fd, "outcome"); const reason = str(fd, "reason");
+  if (!["won", "lost"].includes(outcome)) return;
+  if (outcome === "lost" && !reason) redirect(`/app/opportunities/${id}?error=${encodeURIComponent("Pick or write a reason so we learn from it.")}`);
+  await db.transaction(async (tx) => {
+    await tx.update(schema.opportunities).set({ stageKey: outcome, probability: outcome === "won" ? 100 : 0, winLossReason: reason || null, closedAt: new Date(), lastActivityAt: new Date(), updatedAt: new Date() }).where(eq(schema.opportunities.id, id));
+    await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: id, kind: "system", body: `Marked ${outcome}${reason ? `: ${reason}` : ""}`, authorId: u.id });
+    await audit(tx, u.id, `opportunity.${outcome}`, "opportunity", id, `Deal marked ${outcome}${reason ? ` (${reason})` : ""}`);
+  });
+  revalidatePath("/app/pipeline");
+  redirect(`/app/opportunities/${id}?ok=${encodeURIComponent(outcome === "won" ? "Marked won. Nice work." : "Marked lost. Reason saved.")}`);
+}
+
+export async function reopenDeal(fd: FormData) {
+  const u = await requireInternal();
+  assertCan(u, "pipeline:edit");
+  const id = str(fd, "id");
+  await db.transaction(async (tx) => {
+    await tx.update(schema.opportunities).set({ stageKey: "negotiation", probability: 60, closedAt: null, lastActivityAt: new Date() }).where(eq(schema.opportunities.id, id));
+    await tx.insert(schema.activities).values({ entityType: "opportunity", entityId: id, kind: "system", body: "Deal reopened", authorId: u.id });
+  });
+  redirect(`/app/opportunities/${id}?ok=Reopened`);
+}
+
+export async function updateContact(fd: FormData) {
+  const u = await requireInternal();
+  assertCan(u, "accounts:edit");
+  const id = str(fd, "id");
+  await db.update(schema.contacts).set({ name: str(fd, "name"), email: opt(fd, "email")?.toLowerCase() ?? null, phone: opt(fd, "phone"), title: opt(fd, "title"), isDecisionMaker: bool(fd, "isDecisionMaker"), isProcurement: bool(fd, "isProcurement") }).where(eq(schema.contacts.id, id));
+  await audit(db, u.id, "contact.updated", "contact", id, "Contact details updated");
+  redirect(`/app/contacts/${id}?ok=Saved`);
 }

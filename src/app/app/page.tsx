@@ -9,6 +9,7 @@ import { setTaskStatus } from "@/app/actions/projects";
 import { Badge, fmtDate, fmtDateTime } from "@/components/ui";
 import { D, formatMoney } from "@/lib/money";
 import { NamedButton } from "@/components/NamedButton";
+import { completeFollowUp, snoozeFollowUp } from "@/app/actions/followups";
 
 export const metadata = { title: "My Work" };
 
@@ -32,6 +33,12 @@ export default async function MyWork() {
     const [{ n: inReview }] = await db.select({ n: count() }).from(schema.creativeVersions).where(eq(schema.creativeVersions.status, "in_review"));
     glance = { pipe: formatMoney(openOpps.reduce((a, o) => a.add(D(o.v)), D(0))), openDeals: openOpps.length, live, overdueAll, inReview };
   }
+  const fus = await db.select().from(schema.followUps).where(and(eq(schema.followUps.assigneeId, u.id), isNull(schema.followUps.doneAt), lt(schema.followUps.dueDate, addDays(t0, 8)))).orderBy(asc(schema.followUps.dueDate));
+  const ids = (t: string) => fus.filter((f) => f.entityType === t).map((f) => f.entityId);
+  const fuOpps = ids("opportunity").length ? await db.select({ id: schema.opportunities.id, name: schema.opportunities.title }).from(schema.opportunities).where(inArray(schema.opportunities.id, ids("opportunity"))) : [];
+  const fuAccs = ids("account").length ? await db.select({ id: schema.accounts.id, name: schema.accounts.name }).from(schema.accounts).where(inArray(schema.accounts.id, ids("account"))) : [];
+  const fuCons = ids("contact").length ? await db.select({ id: schema.contacts.id, name: schema.contacts.name }).from(schema.contacts).where(inArray(schema.contacts.id, ids("contact"))) : [];
+  const fuLink = (f: (typeof fus)[number]) => f.entityType === "opportunity" ? { href: `/app/opportunities/${f.entityId}`, name: fuOpps.find((x) => x.id === f.entityId)?.name } : f.entityType === "account" ? { href: `/app/accounts/${f.entityId}`, name: fuAccs.find((x) => x.id === f.entityId)?.name } : { href: `/app/contacts/${f.entityId}`, name: fuCons.find((x) => x.id === f.entityId)?.name };
   const agenda = await calendarItems({ from: t0, to: addDays(t0, 14), userId: u.id, includePipeline: true });
   const Row = ({ x }: { x: (typeof tasks)[number] }) => (
     <tr>
@@ -54,6 +61,16 @@ export default async function MyWork() {
       )}
       <div className="split">
         <div>
+          <div className="card">
+            <div className="card-head"><h2>Follow-ups</h2><span className="faint">{fus.filter((f) => f.dueDate <= t0).length} due today or overdue</span></div>
+            {!fus.length && <p className="faint">No follow-ups due this week.</p>}
+            <ul className="fu-list">{fus.map((f) => { const l = fuLink(f); const late = f.dueDate < t0; const today = f.dueDate === t0; return (
+              <li key={f.id} className={late ? "late" : today ? "today" : ""}>
+                <form action={completeFollowUp}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value="/app" /><button className="fu-check" title="Mark done" aria-label="Mark done" /></form>
+                <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 500 }}>{f.title}</div><div className="faint" style={{ fontSize: 12 }}><Link className="link" href={l.href}>{l.name ?? "Open"}</Link> · <span style={{ color: late ? "var(--bad)" : today ? "var(--warn)" : undefined }}>{late ? "overdue, " : today ? "today, " : ""}{fmtDate(f.dueDate, false)}</span></div></div>
+                <form action={snoozeFollowUp} className="row" style={{ gap: 4 }}><input type="hidden" name="id" value={f.id} /><input type="hidden" name="back" value="/app" /><button name="days" value="1" className="btn ghost sm">+1d</button><button name="days" value="7" className="btn ghost sm">+1w</button></form>
+              </li>); })}</ul>
+          </div>
           <div className="card">
             <div className="card-head"><h2>My tasks</h2><span className="faint">{tasks.length} open</span></div>
             {!tasks.length && <p className="faint">No open tasks assigned to you.</p>}

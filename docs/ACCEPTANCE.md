@@ -1,6 +1,6 @@
 # Phase 1 acceptance results
 
-Run 2026-12-02T12:19:08.654Z against http://localhost:3000. **75 of 75 checks passed.**
+Run 2026-12-02T12:43:55.095Z against http://localhost:3000. **75 of 75 checks passed.**
 
 Every check drives the real UI in headless Chrome as the named demo user, then verifies the database. Screenshots are in `docs/acceptance/`.
 
@@ -56,7 +56,7 @@ Every check drives the real UI in headless Chrome as the named demo user, then v
 ## 4. Client approves one option of a specific version; a second client can't reach the proposal or its files
 
 - ✅ Client accepted the invitation into the client portal
-- ✅ Approval recorded against version 1, option A, by the named approver, with timestamp - Aisha Malik, v1, option A, 2026-12-02T12:17:51.245Z
+- ✅ Approval recorded against version 1, option A, by the named approver, with timestamp - Aisha Malik, v1, option A, 2026-12-02T12:42:37.655Z
 - ✅ Approval written to the audit log - Aisha Malik approved AH-P-0002 v1 option A
 - ✅ Opportunity marked Won
 - ✅ Second client gets 404 on the proposal page - HTTP 404

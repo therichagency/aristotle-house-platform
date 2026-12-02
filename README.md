@@ -24,6 +24,12 @@ Built in the Route 02 "Heatmap" identity: Ink, Bone, Lyceum violet and Signal pi
 | Calendar | Company, project and My calendar from one model: tasks, milestones, events, venue holds, crew bookings, pitch deadlines. Day, week, month, agenda, filters, expired holds |
 | Platform | Server-side permissions on every page, action, export and file, private files with permission-checked downloads (video range requests included), audit log, idempotent issuing and conversion, configurable currency, tax, thresholds, numbering and brand |
 
+## Going live
+
+1. In Vercel, add `RESEND_API_KEY` (or `POSTMARK_SERVER_TOKEN`) and `EMAIL_FROM`, e.g. `Aristotle House <studio@yourdomain.com>`.
+2. Clear the demo and create your Leadership login: `npm run go-live -- --confirm --name "Your Name" --email you@yourdomain.com` (run with the production `DATABASE_URL`), then remove `SEED_DEMO` in Vercel.
+3. Invite the team from Settings. Settings shows a go-live checklist.
+
 ## Run it locally
 
 Requirements: Node 20 or 22, PostgreSQL 14+, Google Chrome (for PDF export).

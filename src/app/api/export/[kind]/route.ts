@@ -26,6 +26,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
       .innerJoin(schema.accounts, eq(schema.accounts.id, schema.opportunities.accountId)).leftJoin(schema.users, eq(schema.users.id, schema.opportunities.ownerId));
     body = csv(["ref", "title", "account", "stage", "owner", "source", "value", "currency", "probability", "pitch_deadline", "event_date", "expected_close", "next_action", "next_action_due", "win_loss_reason"],
       rows.map(({ o, a, owner }) => [o.ref, o.title, a.name, o.stageKey, owner?.name, o.source, o.value, o.currency, o.probability, o.pitchDeadline, o.eventDate, o.expectedCloseDate, o.nextAction, o.nextActionDue, o.winLossReason]));
+  } else if (kind === "contacts" && can(u, "accounts:export")) {
+    const rows = await db.select({ c: schema.contacts, a: schema.accounts }).from(schema.contacts).innerJoin(schema.accounts, eq(schema.accounts.id, schema.contacts.accountId)).orderBy(asc(schema.contacts.name));
+    body = csv(["name", "title", "email", "phone", "account", "decision_maker", "procurement"], rows.map(({ c, a }) => [c.name, c.title, c.email, c.phone, a.name, c.isDecisionMaker ? "yes" : "no", c.isProcurement ? "yes" : "no"]));
   } else if (kind === "suppliers" && can(u, "supplier:view")) {
     const rows = await db.select().from(schema.suppliers).orderBy(asc(schema.suppliers.name));
     const sens = can(u, "supplier:sensitive");

@@ -230,8 +230,8 @@ await step("2. Invite a supplier, complete onboarding, and use their rates to co
   check("Option A costed from the new supplier's rates", linesA.filter((l) => l.supplier_id === S.supplierId).length === 2, `${linesA.length} lines, ${linesA.filter((l) => l.supplier_id === S.supplierId).length} from Atelier Bloom`);
   await go(`/app/opportunities/${S.oppId}/costing`);
   // duplicate A into B, then make B smaller
-  const dup = await page.$$("form button.btn.ghost");
-  await dup[dup.length - 1].click(); await sleep(2500);
+  const dup = (await page.evaluateHandle(() => [...document.querySelectorAll("form button")].find((b) => b.textContent.trim().startsWith("Duplicate")))).asElement();
+  await dup.click(); await sleep(2500);
   const optB = await one("select * from estimate_options where estimate_id=$1 and key='B'", [est.id]);
   if (!optB) throw new Error("Option B was not created");
   await go(`/app/opportunities/${S.oppId}/costing?option=${optB.id}`);

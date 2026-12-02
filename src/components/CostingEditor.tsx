@@ -3,7 +3,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { lineTotals, optionTotals, formatMoney } from "@/lib/money";
 import { saveOption } from "@/app/actions/costing";
-import { QuoteBuilder, type Pick } from "./QuoteBuilder";
+import { QuoteBuilder, type Pick, type ReceivedQuote } from "./QuoteBuilder";
 
 const CAT_MAP: Record<string, string> = { Screens: "AV", Printing: "Fabrication", "Furniture rental": "Fabrication", Catering: "Hospitality", Photography: "Creative", Video: "Creative", Digital: "Creative", "Production management": "Staffing" };
 
@@ -12,13 +12,13 @@ type Line = {
   rateCardItemId?: string | null; unit: string; quantity: string; days: string; unitCost: string; overtimeCost: string;
   markupPct: string; isPassThrough: boolean; isFee: boolean; isTaxable: boolean; clientDescription?: string | null; internalNote?: string | null;
 };
-type Supplier = { id: string; name: string; rates: { id: string; category: string; description: string; unit: string; rate: string; currency: string }[] };
+type Supplier = { id: string; name: string; rates: { id: string; category: string; description: string; unit: string; rate: string; currency: string; origRate?: string; origCurrency?: string }[] };
 type RateItem = { id: string; category: string; description: string; unit: string; costRate: string; defaultMarkupPct: string; isFee: boolean };
 
 export function CostingEditor(props: {
   option: { id: string; key: string; name: string; summary: string | null; discountPct: string; isRecommended: boolean; lines: Line[] };
   revision: number; taxRatePct: string; contingencyPct: string; currency: string;
-  suppliers: Supplier[]; rateCard: RateItem[]; categories: string[]; units: string[]; editable: boolean; defaultMarkup: string;
+  suppliers: Supplier[]; rateCard: RateItem[]; quotes?: ReceivedQuote[]; categories: string[]; units: string[]; editable: boolean; defaultMarkup: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -60,7 +60,7 @@ export function CostingEditor(props: {
       const category = props.categories.includes(p.category) ? p.category : CAT_MAP[p.category] && props.categories.includes(CAT_MAP[p.category]) ? CAT_MAP[p.category] : props.categories[0];
       return p.source === "ratecard"
         ? { ...blank(), category, description: p.description, unit: p.unit, unitCost: p.unitCost, markupPct: p.markupPct ?? props.defaultMarkup, isFee: !!p.isFee, rateCardItemId: p.rateId, quantity: p.quantity, days: p.days }
-        : { ...blank(), category, description: `${p.description} (${p.supplierName})`, unit: p.unit, unitCost: Number(p.unitCost).toFixed(2), supplierId: p.supplierId, supplierRateId: p.rateId, quantity: p.quantity, days: p.days };
+        : { ...blank(), category, description: `${p.description} (${p.supplierName})`, unit: p.unit, unitCost: Number(p.unitCost).toFixed(2), supplierId: p.supplierId, supplierRateId: p.rateId || null, quantity: p.quantity, days: p.days };
     })]);
     setBuilder(false);
   }
@@ -86,7 +86,7 @@ export function CostingEditor(props: {
           <label className="row" style={{ gap: 6, fontSize: 13 }}><input type="checkbox" checked={rec} onChange={(e) => setRec(e.target.checked)} disabled={ro} /> Recommended</label>
         </div>
       </div>
-      {builder && !ro && <div style={{ padding: 16, borderBottom: "1px solid var(--line)" }}><QuoteBuilder suppliers={props.suppliers} rateCard={props.rateCard} optionKey={props.option.key} onAdd={addPicks} onClose={() => setBuilder(false)} /></div>}
+      {builder && !ro && <div style={{ padding: 16, borderBottom: "1px solid var(--line)" }}><QuoteBuilder currency={props.currency} quotes={props.quotes} suppliers={props.suppliers} rateCard={props.rateCard} optionKey={props.option.key} onAdd={addPicks} onClose={() => setBuilder(false)} /></div>}
       {lines.length === 0 && !builder && (
         <div className="empty" style={{ margin: 20 }}>
           <h3 style={{ color: "var(--text)", marginBottom: 6 }}>Option {props.option.key} is empty</h3>
@@ -134,7 +134,7 @@ export function CostingEditor(props: {
             <option value="blank:">Blank line</option>
             <optgroup label="Internal rate card">{props.rateCard.map((r) => <option key={r.id} value={`rc:${r.id}`}>{r.category} · {r.description} · {formatMoney(r.costRate, "AED")}/{r.unit.replace("_", " ")}</option>)}</optgroup>
             {props.suppliers.filter((s) => s.rates.length).map((s) => (
-              <optgroup key={s.id} label={`Supplier · ${s.name}`}>{s.rates.map((r) => <option key={r.id} value={`sr:${r.id}`}>{r.description} · {formatMoney(r.rate, r.currency)}/{r.unit.replace("_", " ")}</option>)}</optgroup>
+              <optgroup key={s.id} label={`Supplier · ${s.name}`}>{s.rates.map((r) => <option key={r.id} value={`sr:${r.id}`}>{r.description} · {formatMoney(r.rate, r.currency)}/{r.unit.replace("_", " ")}{r.origCurrency && r.origCurrency !== r.currency ? ` (${formatMoney(r.origRate ?? r.rate, r.origCurrency)})` : ""}</option>)}</optgroup>
             ))}
           </select>
           </div>

@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { requireInternal } from "@/lib/auth";
 import { assertCan, can } from "@/lib/permissions";
 import { getInternalUsers, getStages } from "@/lib/org";
+import { FollowUps } from "@/components/FollowUps";
 import { updateAccount, addContact, addBrand, addBillingEntity, addActivity } from "@/app/actions/crm";
 import { inviteClientContact } from "@/app/actions/clients";
 import { PageHead, Badge, Money, fmtDateTime, OkNote } from "@/components/ui";
@@ -44,7 +45,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
               <thead><tr><th>Name</th><th>Title</th><th>Email</th><th>Phone</th><th>Role</th><th>Portal</th></tr></thead>
               <tbody>{contacts.map(({ c, u: cu }) => (
                 <tr key={c.id}>
-                  <td>{c.name}</td><td className="muted">{c.title}</td><td className="muted">{c.email}</td><td className="muted">{c.phone}</td>
+                  <td><Link className="link" href={`/app/contacts/${c.id}`}>{c.name}</Link></td><td className="muted">{c.title}</td><td className="muted">{c.email}</td><td className="muted">{c.phone}</td>
                   <td>{c.isDecisionMaker && <Badge s="violet">decision-maker</Badge>} {c.isProcurement && <Badge s="pink">procurement</Badge>}</td>
                   <td>{cu ? <Badge s="good">active</Badge> : editable && c.email ? (
                     <form action={inviteClientContact}><input type="hidden" name="contactId" value={c.id} /><button className="btn sm">Invite</button></form>
@@ -86,6 +87,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
             <div className="card-head"><h3>Details</h3>{editable && <button className="btn sm">Save</button>}</div>
             <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}><AccountFields a={a} accounts={all} people={await getInternalUsers()} me={u.id} /></fieldset>
           </form>
+          <FollowUps entityType="account" entityId={id} back={`/app/accounts/${id}`} people={await getInternalUsers()} meId={u.id} />
           {children.length > 0 && <div className="card"><h3>Subsidiaries</h3><ul className="list-plain">{children.map((c) => <li key={c.id}><Link className="link" href={`/app/accounts/${c.id}`}>{c.name}</Link></li>)}</ul></div>}
           <div className="card">
             <div className="card-head"><h3>Brands</h3></div>

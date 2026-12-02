@@ -12,6 +12,7 @@ import { createProjectFromVersion, applyTemplateToProject } from "../src/lib/pro
 import { lineTotals } from "../src/lib/money";
 import { putFile } from "../src/lib/storage";
 import fs from "node:fs";
+import { ensureDemoHistory } from "./demo-history";
 import { projectTemplates, proposalTemplates, budgetTemplates, rateCard } from "./templates";
 
 export const DEMO_PASSWORD = "Aristotle2027!";
@@ -19,7 +20,11 @@ export const DEMO_PASSWORD = "Aristotle2027!";
 async function main() {
   if (process.env.VERCEL && process.env.SEED_DEMO !== "1") { console.log("Skipping demo seed (set SEED_DEMO=1 to load demo data)."); return; }
   const [existing] = await db.select().from(schema.organisations).limit(1);
-  if (existing) { console.log("Already seeded. Run npm run db:reset to start again."); return; }
+  if (existing) {
+    console.log("Already seeded. Run npm run db:reset to start again.");
+    if (process.env.DEMO_HISTORY !== "0") await ensureDemoHistory(db);
+    return;
+  }
 
   await db.insert(schema.organisations).values({
     name: "Aristotle House",
@@ -306,6 +311,7 @@ async function main() {
   await db.update(schema.creativeAssets).set({ currentVersionId: sv1.id }).where(eq(schema.creativeAssets.id, sd.id));
   await db.insert(schema.creativeDecisions).values({ versionId: sv1.id, userId: mayaUser.id, contactId: maya.id, decision: "approved", note: "Perfect.", createdAt: ago(5) });
 
+  if (process.env.DEMO_HISTORY !== "0") await ensureDemoHistory(db);
   console.log("Seeded Aristotle House demo data. Sample job project:", conv.projectId, `(${applied.tasks} tasks)`);
   console.log(`Demo password for every account: ${DEMO_PASSWORD}`);
 }
